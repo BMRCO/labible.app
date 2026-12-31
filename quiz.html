@@ -267,9 +267,30 @@
   el('homeBtn').addEventListener('click', function(){ renderHome(); });
   el('backToHome').addEventListener('click', function(e){ e.preventDefault(); renderHome(); });
 
+  // Mise en forme a l'affichage seulement (data/quiz.json ne change pas) : memes
+  // regles que typographie() dans quiz_post.py du bot.
+  function typographie(t){
+    var net = t.replace(/\u00b6/g, '').replace(/\s*[-\u2014]?\s*(?:Jeu d['\u2019]instruments|Pause|S[\u00e9e]lah)(?![\w\u00c0-\u017f])\.?/gi, '');
+    if (net !== t) t = net.replace(/[,;:]\s*( \u00bb)?$/, function(m, g){ return '.' + (g || ''); });
+    t = t.replace(/Eternel/g, '\u00c9ternel').replace(/'/g, '\u2019')
+         .replace(/oe(?=u)/g, '\u0153').replace(/O[Ee](?=[uU])/g, '\u0152')
+         .replace(/([^\s\d\u00ab\u2026])\s*:(?!\d)/g, '$1\u00a0:')
+         .replace(/([^\s\u00ab\u2026!?])\s*([;!?])/g, '$1\u202f$2');
+    return t.replace(/\u00ab /g, '\u00ab\u00a0').replace(/ \u00bb/g, '\u00a0\u00bb');
+  }
+  function mettreEnForme(j){
+    Object.keys(j).forEach(function(k){
+      ((j[k] && j[k].questions) || []).forEach(function(q){
+        q.q = typographie(q.q);
+        q.o = q.o.map(typographie);
+      });
+    });
+    return j;
+  }
+
   fetch('/data/quiz.json?v=2')
     .then(function(r){ return r.json(); })
-    .then(function(j){ bank = j; renderHome(); })
+    .then(function(j){ bank = mettreEnForme(j); renderHome(); })
     .catch(function(){
       el('catGrid').innerHTML = '<p class="pageLead">Le quiz est momentanément indisponible. <a href="/">Lire la Bible</a></p>';
     });

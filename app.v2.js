@@ -1447,67 +1447,181 @@ async function computeVerseOfDay(force=false){
 }
 
 /* ---------- plan 365 ---------- */
-async function ensurePlan(){
-  let st = null;
-  try{ st = JSON.parse(localStorage.getItem(LS.plan)||"null"); } catch{}
-  if(st && Array.isArray(st.plan) && typeof st.doneDay==="number") return st;
+/* Janvier 2027 (BC) : lecture du jour, progression de l'année, mois à cocher.
+   L'ancien plan partait de la PREMIÈRE VISITE : qui avait ouvert le site en octobre
+   voyait « Jour 90 » sans avoir rien lu. Désormais la personne choisit son départ.
+   État : { start:"AAAA-MM-JJ", done:{ "1":1, … } } sous une clé neuve ; l'ordre des
+   lectures n'a pas changé, et une progression de l'ancien plan est reprise. */
+const LS_PLAN2 = "labible:plan365.v2";
+const PLAN_MOIS = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
+const PLAN_JOURS = ["dim.","lun.","mar.","mer.","jeu.","ven.","sam."];
+let planListe = null, planMois = null;
 
+function planLectures(){
+  if(planListe) return planListe;
   const books = state.bible.books;
-  const OT = books.slice(0, 39);
-  const NT = books.slice(39);
   const toChaps = (arr) => arr.flatMap(bm => {
     const bMap = state.bible.data.get(bm.nr);
     const bi = books.findIndex(x=>x.nr===bm.nr);
-    return bMap ? [...bMap.keys()].map(c => ({ bi, c, label:`${bm.name} ${c}` })) : [];
+    return bMap ? [...bMap.keys()].map(c => ({ bi, c, livre:bm.name })) : [];
   });
-  const otChaps = toChaps(OT); const ntChaps = toChaps(NT);
+  const ot = toChaps(books.slice(0, 39)), nt = toChaps(books.slice(39));
   const plan = []; let oi=0, ni=0;
   for(let d=1; d<=365; d++){
     const refs = [];
-    if(ni < ntChaps.length) refs.push(ntChaps[ni++]);
-    const rem = 365-d+1;
-    const otDay = ((otChaps.length-oi)/rem > 2.2) ? 3 : 2;
-    for(let k=0; k<otDay && oi<otChaps.length; k++) refs.push(otChaps[oi++]);
-    plan.push({ day:d, refs });
+    if(ni < nt.length) refs.push(nt[ni++]);
+    const otDay = ((ot.length-oi)/(365-d+1) > 2.2) ? 3 : 2;
+    for(let k=0; k<otDay && oi<ot.length; k++) refs.push(ot[oi++]);
+    plan.push(refs);
   }
-  st = { createdAt: Date.now(), doneDay:0, plan };
-  localStorage.setItem(LS.plan, JSON.stringify(st));
-  return st;
+  return (planListe = plan);
 }
 
-function planDayFrom(createdAt){ return clamp(Math.floor((Date.now()-createdAt)/86400000)+1,1,365); }
+/* Dates en jours du calendrier local (midi, pour ignorer les changements d'heure). */
+function planDate(iso){ const [a,m,j] = iso.split("-").map(Number); return new Date(a, m-1, j, 12); }
+function planIso(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
+function planAjoute(d, n){ return new Date(d.getFullYear(), d.getMonth(), d.getDate()+n, 12); }
+function planJour(st){ return Math.round((planDate(planIso(new Date())) - planDate(st.start)) / 86400000) + 1; }
+
+function planCharger(){
+  try{
+    const st = JSON.parse(localStorage.getItem(LS_PLAN2)||"null");
+    if(st && /^\d{4}-\d\d-\d\d$/.test(st.start) && st.done) return st;
+  } catch{}
+  try{                                    // ancien plan, seulement s'il a servi
+    const v1 = JSON.parse(localStorage.getItem(LS.plan)||"null");
+    if(v1 && v1.doneDay > 0 && v1.createdAt){
+      const st = { start: planIso(new Date(v1.createdAt)), done:{} };
+      for(let d=1; d<=Math.min(365, v1.doneDay); d++) st.done[d] = 1;
+      planGarder(st); return st;
+    }
+  } catch{}
+  return null;
+}
+function planGarder(st){ try{ localStorage.setItem(LS_PLAN2, JSON.stringify(st)); } catch{} }
+
+/* [Genèse 1, Genèse 2, Genèse 3] devient « Genèse 1 à 3 ». */
+function planGroupes(refs){
+  const g = [];
+  refs.forEach(r => {
+    const d = g[g.length-1];
+    if(d && d.bi===r.bi && d.fin===r.c-1) d.fin = r.c;
+    else g.push({ bi:r.bi, livre:r.livre, c:r.c, fin:r.c });
+  });
+  return g.map(x => ({ bi:x.bi, c:x.c, label: x.fin===x.c ? `${x.livre} ${x.c}` : `${x.livre} ${x.c} ${x.fin===x.c+1 ? "et" : "à"} ${x.fin}` }));
+}
+
+function planEl(tag, cls, txt){ const e = document.createElement(tag); if(cls) e.className = cls; if(txt!=null) e.textContent = txt; return e; }
+function planBouton(cls, txt, fn){ const b = planEl("button", cls, txt); b.type = "button"; b.addEventListener("click", fn); return b; }
+function planOuvrir(r){ return openReference({ bi:r.bi, c:r.c, v:null }); }
 
 async function renderPlan(){
-  const st = await ensurePlan();
-  const day = planDayFrom(st.createdAt);
-  const entry = st.plan[day-1];
-  const pt = $("#planTodayText");
-  pt.innerHTML = "";
-  pt.appendChild(document.createTextNode(`Jour ${day} \u2014 `));
-  entry.refs.forEach((r, i) => {
-    const a = document.createElement("a");
-    a.href = "#";
-    a.textContent = r.label;
-    a.style.cssText = "color:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer;font-weight:600";
-    a.addEventListener("click", async (e) => { e.preventDefault(); await openReference({ bi:r.bi, c:r.c, v:null }); });
-    pt.appendChild(a);
-    if(i < entry.refs.length - 1) pt.appendChild(document.createTextNode(" \u00b7 "));
+  const zone = $("#planZone"); if(!zone) return;
+  zone.innerHTML = "";
+  const st = planCharger(), lectures = planLectures();
+  const reset = $("#btnResetPlan"); if(reset) reset.hidden = !st;
+
+  if(!st){                                // choix du départ
+    const an = new Date().getFullYear(), auj = planIso(new Date());
+    const debut = (iso) => { planGarder({ start:iso, done:{} }); planMois = null; renderPlan(); };
+    const b = planEl("div", "planBox planCarte");
+    b.appendChild(planEl("div", "planSur", "Lire la Bible en un an"));
+    b.appendChild(planEl("div", "planGrand", "2 à 4 chapitres par jour"));
+    b.appendChild(planEl("p", "muted", "L'Ancien et le Nouveau Testament se lisent en même temps, dans l'ordre des livres. Quand commencez-vous ?"));
+    const a = planEl("div", "planActions");
+    a.appendChild(planBouton("btnPrimary", "Commencer aujourd'hui", () => debut(auj)));
+    if(auj !== `${an}-01-01`) a.appendChild(planBouton("btn", `Suivre l'année ${an} (1er janvier)`, () => debut(`${an}-01-01`)));
+    b.appendChild(a); zone.appendChild(b);
+    return;
+  }
+
+  const n = planJour(st), jour = clamp(n, 1, 365), dep = planDate(st.start);
+  const fait = (d) => !!st.done[d];
+  const marquer = (d) => { if(fait(d)) delete st.done[d]; else st.done[d] = 1; planGarder(st); renderPlan(); };
+  let lus = 0, retard = 0, premier = 0;
+  for(let d=1; d<=365; d++){
+    if(fait(d)) lus++;
+    else { if(!premier) premier = d; if(d < n) retard++; }
+  }
+
+  // 1. la lecture du jour
+  const dj = planAjoute(dep, jour-1);
+  const b1 = planEl("div", "planBox planCarte");
+  const h1 = planEl("div", "planLigne");
+  h1.appendChild(planEl("div", "planSur", "Lecture du jour"));
+  h1.appendChild(planEl("div", "planPastille", `Jour ${jour} sur 365`));
+  b1.appendChild(h1);
+  b1.appendChild(planEl("div", "muted small", `${PLAN_JOURS[dj.getDay()]} ${dj.getDate()===1 ? "1er" : dj.getDate()} ${PLAN_MOIS[dj.getMonth()]} ${dj.getFullYear()}`));
+  b1.appendChild(planEl("div", "planGrand", planGroupes(lectures[jour-1]).map(g=>g.label).join(" · ")));
+  const ch = planEl("div", "planChaps");
+  lectures[jour-1].forEach(r => ch.appendChild(planBouton("chip", `${r.livre} ${r.c}`, () => planOuvrir(r))));
+  b1.appendChild(ch);
+  const a1 = planEl("div", "planActions");
+  const bm = planBouton(fait(jour) ? "btn" : "btnPrimary", fait(jour) ? "✓ Lecture faite" : "Marquer comme lu", () => marquer(jour));
+  bm.setAttribute("aria-pressed", String(fait(jour)));
+  a1.appendChild(bm); b1.appendChild(a1); zone.appendChild(b1);
+
+  // 2. la progression
+  let serie = 0;
+  for(let d = fait(jour) ? jour : jour-1; d>=1 && fait(d); d--) serie++;
+  const pct = lus===365 ? 100 : Math.floor(lus*100/365);
+  const b2 = planEl("div", "planBox");
+  const h2 = planEl("div", "planLigne");
+  h2.appendChild(planEl("div", "planTitle", "Progression"));
+  h2.appendChild(planEl("div", "planPastille", `${pct} %`));
+  b2.appendChild(h2);
+  b2.appendChild(planEl("div", "muted small", `${lus} ${lus>1 ? "jours lus" : "jour lu"} sur 365`));
+  const w = planEl("div", "progressWrap"), bar = planEl("div", "progressBar"), fill = planEl("div", "progressFill");
+  fill.style.width = `${lus*100/365}%`; bar.appendChild(fill); w.appendChild(bar); b2.appendChild(w);
+  const inf = planEl("div", "planInfos");
+  if(serie > 1) inf.appendChild(planEl("span", "planPastille", `${serie} jours de suite`));
+  inf.appendChild(planEl("span", "planPastille", retard ? `${retard} ${retard>1 ? "lectures" : "lecture"} à rattraper` : "À jour"));
+  b2.appendChild(inf);
+  if(retard && premier){
+    b2.appendChild(planEl("p", "muted small", "Vous pouvez rattraper ces lectures dans la liste, ou décaler le plan et reprendre aujourd'hui là où vous en êtes."));
+    b2.appendChild(planBouton("btn", "Reprendre aujourd'hui", () => {
+      st.start = planIso(planAjoute(planDate(planIso(new Date())), 1-premier));
+      planGarder(st); planMois = null; renderPlan(); toast(`Le plan reprend au jour ${premier}.`);
+    }));
+  }
+  zone.appendChild(b2);
+
+  // 3. les mois
+  const mois = [];
+  for(let d=1; d<=365; d++){
+    const x = planAjoute(dep, d-1), k = `${x.getFullYear()}-${x.getMonth()}`;
+    if(!mois.length || mois[mois.length-1].k !== k) mois.push({ k, a:x.getFullYear(), m:x.getMonth(), jours:[] });
+    mois[mois.length-1].jours.push({ d, x });
+  }
+  let im = mois.findIndex(x => x.k === planMois);
+  if(im < 0) im = mois.findIndex(x => x.jours.some(y => y.d===jour));
+  const M = mois[im];
+  const b3 = planEl("div", "planBox planLarge");
+  const h3 = planEl("div", "planLigne");
+  const prev = planBouton("chip", "‹", () => { planMois = mois[im-1].k; renderPlan(); }); prev.disabled = im===0; prev.setAttribute("aria-label", "Mois précédent");
+  const next = planBouton("chip", "›", () => { planMois = mois[im+1].k; renderPlan(); }); next.disabled = im===mois.length-1; next.setAttribute("aria-label", "Mois suivant");
+  const tit = planEl("div", "planMoisTitre");
+  tit.appendChild(planEl("strong", "", `${PLAN_MOIS[M.m]} ${M.a}`));
+  tit.appendChild(planEl("span", "muted small", `${M.jours.filter(y=>fait(y.d)).length} sur ${M.jours.length}`));
+  h3.append(prev, tit, next); b3.appendChild(h3);
+  const ul = planEl("ul", "planListe");
+  M.jours.forEach(({ d, x }) => {
+    const li = planEl("li", "planJour" + (d===n ? " estAuj" : "") + (fait(d) ? " estLu" : ""));
+    const c = planBouton("planCoche", fait(d) ? "✓" : "", () => marquer(d));
+    c.setAttribute("aria-pressed", String(fait(d)));
+    c.setAttribute("aria-label", `Jour ${d} : ${fait(d) ? "lu" : "à lire"}`);
+    const t = planEl("div", "planJourTexte");
+    t.appendChild(planEl("div", "muted small", `${PLAN_JOURS[x.getDay()]} ${x.getDate()===1 ? "1er" : x.getDate()} · jour ${d}` + (d===n ? " · aujourd'hui" : "")));
+    const l = planEl("div", "planLiens");
+    planGroupes(lectures[d-1]).forEach(g => l.appendChild(planBouton("planLien", g.label, () => planOuvrir(g))));
+    t.appendChild(l); li.append(c, t); ul.appendChild(li);
   });
-  $("#planTodayMeta").textContent = st.doneDay >= day ? "✅ Déjà marqué." : `Progression : jour ${st.doneDay} terminé.`;
-  const pct = Math.round((st.doneDay/365)*100);
-  $("#progressFill").style.width = `${pct}%`;
-  $("#progressText").textContent = `${pct}%`;
-  $("#btnOpenToday").onclick = async () => { const r0 = entry.refs[0]; if(!r0) return; await openReference({ bi:r0.bi, c:r0.c, v:null }); };
-  $("#btnMarkDone").onclick = async () => {
-    const st2 = await ensurePlan(); const today = planDayFrom(st2.createdAt);
-    if(st2.doneDay >= today){ toast("Déjà fait."); return; }
-    st2.doneDay = today; localStorage.setItem(LS.plan, JSON.stringify(st2)); await renderPlan(); toast("Lecture marquée ✅");
-  };
-  $("#btnResetPlan").onclick = async () => { localStorage.removeItem(LS.plan); await renderPlan(); toast("Plan réinitialisé."); };
-  $("#btnJumpDay").onclick = async () => {
-    const input = prompt("Aller à quel jour ? (1–365)"); if(!input) return;
-    const d = clamp(parseInt(input,10)||1,1,365); const st2 = await ensurePlan();
-    toast(`Jour ${d} : ${st2.plan[d-1].refs.map(r=>r.label).join(" · ")}`);
+  b3.appendChild(ul); zone.appendChild(b3);
+
+  if(reset) reset.onclick = () => {
+    if(!confirm("Effacer la progression et choisir un nouveau départ ?")) return;
+    try{ localStorage.removeItem(LS_PLAN2); localStorage.removeItem(LS.plan); } catch{}
+    planMois = null; renderPlan();
   };
 }
 

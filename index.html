@@ -49,6 +49,28 @@
     .stickyHeader .topbar {
       position: relative !important;
     }
+    /* Plan de lecture (janvier 2027) */
+    #btnResetPlan[hidden]{ display:none; }
+    .planLigne{ display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .planLigne .planTitle{ margin:0; }
+    .planSur{ color:var(--gold); font-weight:800; font-size:13px; letter-spacing:.14em; text-transform:uppercase; }
+    .planGrand{ font-family:Georgia,"Times New Roman",serif; font-size:27px; line-height:1.3; color:var(--gold); margin:12px 0; }
+    .planPastille{ display:inline-block; font-size:13px; font-weight:700; padding:5px 12px; border-radius:999px; border:1px solid color-mix(in srgb, var(--gold) 35%, transparent); white-space:nowrap; }
+    .planChaps, .planInfos{ display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
+    .planCarte{ border-color:color-mix(in srgb, var(--gold) 45%, transparent); }
+    .planLarge{ grid-column:1 / -1; }
+    .planMoisTitre{ text-align:center; display:flex; flex-direction:column; gap:2px; }
+    .planMoisTitre strong{ font-size:18px; text-transform:capitalize; }
+    .planLigne .chip:disabled{ opacity:.3; }
+    .planListe{ list-style:none; margin:14px 0 0; padding:0; }
+    .planJour{ display:flex; align-items:center; gap:14px; padding:11px 8px; border-top:1px solid color-mix(in srgb, var(--text) 10%, transparent); }
+    .planJour.estAuj{ border:1px solid var(--gold); border-radius:14px; }
+    .planJour.estLu .planLiens{ opacity:.55; }
+    .planCoche{ flex:0 0 38px; height:38px; border-radius:50%; border:2px solid color-mix(in srgb, var(--gold) 60%, transparent); background:transparent; color:var(--bg); font-size:18px; font-weight:800; cursor:pointer; }
+    .planJour.estLu .planCoche{ background:var(--gold); border-color:var(--gold); }
+    .planLiens{ display:flex; flex-wrap:wrap; gap:2px 16px; }
+    .planLien{ background:none; border:0; padding:4px 0; color:var(--text); font:inherit; font-weight:600; text-align:left; cursor:pointer; text-decoration:underline; text-decoration-color:color-mix(in srgb, var(--gold) 60%, transparent); text-underline-offset:4px; }
+
     /* ".app" em dourado real (var--gold: dourado escuro no claro, claro no escuro) */
     .brandDot { color: var(--gold); font-weight: 700; }
     .globalSearch {
@@ -265,38 +287,17 @@
       </div>
     </section>
 
-    <!-- PLAN -->
+    <!-- PLAN (contenu : renderPlan dans app.v2.js) -->
     <section class="view" id="view-plan">
       <div class="card">
         <div class="cardHeader">
           <div>
-            <h2>Plan de lecture</h2>
-            <div class="muted">365 jours — progression enregistrée sur l'appareil.</div>
+            <h2>La Bible en un an</h2>
+            <div class="muted">365 jours. Votre progression reste sur votre appareil.</div>
           </div>
-          <div class="row gap8">
-            <button class="chip" id="btnResetPlan">↺ Réinitialiser</button>
-            <button class="chip" id="btnJumpDay">📌 Jour…</button>
-          </div>
+          <button class="chip" id="btnResetPlan" hidden>↺ Recommencer</button>
         </div>
-        <div class="planGrid">
-          <div class="planBox">
-            <div class="planTitle">Aujourd'hui</div>
-            <div class="planToday" id="planTodayText">—</div>
-            <div class="planActions">
-              <button class="btnPrimary" id="btnOpenToday">📖 Ouvrir</button>
-              <button class="btn" id="btnMarkDone">✅ Marquer lu</button>
-            </div>
-            <div class="muted small" id="planTodayMeta"></div>
-          </div>
-          <div class="planBox">
-            <div class="planTitle">Progression</div>
-            <div class="progressWrap">
-              <div class="progressBar"><div class="progressFill" id="progressFill"></div></div>
-              <div class="progressText" id="progressText">0%</div>
-            </div>
-            <div class="muted small">Conseil : utilisez « Index » pour accélérer la recherche.</div>
-          </div>
-        </div>
+        <div class="planGrid" id="planZone"></div>
       </div>
     </section>
 
@@ -390,7 +391,7 @@
     })();
   </script>
 
-  <script src="/app.v2.js?v=70"></script>
+  <script src="/app.v2.js?v=71"></script>
 
   <script>
   (function () {
